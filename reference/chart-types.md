@@ -475,6 +475,112 @@ Before/after comparison with directional color-coding.
 
 ---
 
+### map
+
+Shapes from GeoJSON, colored by a value or a category. Built for floor plans (warehouse racks, zones, docks), store layouts, sales territories, or any other set of polygons. Coordinates are drawn on a flat x/y plane in their true proportions, so feet or meters from a floor plan work as well as longitude/latitude. There is no web basemap or tile layer. Everything drawn comes from your GeoJSON (embedded in the HTML, no network fetch), optionally over a floor-plan picture via `background`.
+
+**Shapes from a FeatureCollection** (join data rows to features by name):
+
+```json
+{
+  "type": "map",
+  "title": "Rack Utilization",
+  "geojson": {
+    "type": "FeatureCollection",
+    "features": [
+      {"type": "Feature", "properties": {"slot": "A-01"}, "geometry": {"type": "Polygon", "coordinates": [[[10, 10], [18, 10], [18, 14], [10, 14], [10, 10]]]}},
+      {"type": "Feature", "properties": {"slot": "A-02"}, "geometry": {"type": "Polygon", "coordinates": [[[20, 10], [28, 10], [28, 14], [20, 14], [20, 10]]]}},
+      {"type": "Feature", "properties": {"slot": "Dock"}, "geometry": {"type": "Polygon", "coordinates": [[[10, 30], [28, 30], [28, 36], [10, 36], [10, 30]]]}}
+    ]
+  },
+  "nameProperty": "slot",
+  "name": "slot",
+  "value": "utilization",
+  "format": "pct0",
+  "yDown": true,
+  "points": [
+    {"x": 19, "y": 20, "name": "Picker 1"}
+  ],
+  "data": [
+    {"slot": "A-01", "utilization": 0.82},
+    {"slot": "A-02", "utilization": 0.35}
+  ]
+}
+```
+
+**Shapes from a geometry column** (one row = one shape; the geometry can be a GeoJSON object or string, e.g. DuckDB `ST_AsGeoJSON(geom)`):
+
+```json
+{
+  "type": "map",
+  "title": "Orders by Zone",
+  "geometry": "geom",
+  "name": "zone",
+  "value": "orders",
+  "format": "num0",
+  "data": [
+    {"zone": "North", "orders": 1200, "geom": "{\"type\":\"Polygon\",\"coordinates\":[[[0,50],[100,50],[100,100],[0,100],[0,50]]]}"},
+    {"zone": "South", "orders": 450, "geom": "{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[100,0],[100,50],[0,50],[0,0]]]}"}
+  ]
+}
+```
+
+**Shapes over a floor-plan image** (`background`: PNG or JPEG drawn under the shapes):
+
+```json
+{
+  "type": "map",
+  "title": "Picks per Bay",
+  "background": {"image": "floor-plan.png"},
+  "geometry": "geom",
+  "name": "bay",
+  "value": "picks",
+  "format": "num0",
+  "data": [
+    {"bay": "A-01", "picks": 182, "geom": {"type": "Polygon", "coordinates": [[[140, 120], [220, 120], [220, 156], [140, 156], [140, 120]]]}},
+    {"bay": "A-02", "picks": 64, "geom": {"type": "Polygon", "coordinates": [[[220, 120], [300, 120], [300, 156], [220, 156], [220, 120]]]}}
+  ]
+}
+```
+
+Here the polygons are traced in the image's own pixels (0,0 = top-left corner of the picture), which is the usual way to digitize a floor plan. With no `bounds`, the image covers `0..width` × `0..height` in those pixel coordinates and `yDown` defaults to `true`, so shapes line up with the picture. If your shapes use other units (feet, meters, CAD coordinates), give `bounds` as `[minX, minY, maxX, maxY]`: where the image's edges fall in your coordinates.
+
+| `background` field | Default | Description |
+|--------------------|---------|-------------|
+| `image` | — (required) | A `.png`, `.jpg` or `.jpeg` file path, relative to the dashboard (or the JSON file's folder / working directory for a single chart). The file is embedded into the HTML as a data URI, so the output stays one self-contained file. An `http(s)://` URL or a `data:` URI is also accepted and used as is (a URL is fetched by the viewer's browser) |
+| `bounds` | image pixels | `[minX, minY, maxX, maxY]` of the image in the shapes' coordinates. Required for URLs and data URIs (their size is not read) |
+| `opacity` | `0.65` | Fill opacity of shapes drawn over the image, so the picture shows through. Use `1` for solid fills |
+| `tone` | `"light"` | Whether the picture is mostly `"light"` or `"dark"`. Shape labels, point markers and their labels, and shape outlines over the image use colors that read on that tone, whatever the page theme (a light floor plan keeps dark text on a dark-theme page). The value color scale also starts from that tone |
+
+With a background, the map is framed to the whole image (not just the shapes), shapes with no data row are transparent with an outline, and labels get a halo so they stay readable over the picture. The image is embedded once per chart, shared by the light and dark variants. Other formats (GIF, SVG, WebP) are rejected; convert them to PNG first. Missing or unreadable files are an error.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `geojson` | — | FeatureCollection, single Feature, array of Features, or a JSON string of any of these |
+| `geometry` | — | Data field holding each row's GeoJSON geometry. Use instead of (or with) `geojson` |
+| `nameProperty` | `"name"` | Feature property that data rows join on (only for `geojson`) |
+| `name` | `"name"` | Data field naming the shape a row belongs to |
+| `value` | `"value"` | Numeric field colored on a continuous scale: light → primary color, or a diverging scale (secondary color → gray → primary color, centered on 0) when values are both negative and positive |
+| `category` | — | Field colored by category, with a legend that wraps onto more rows as needed. Up to 12 categories each get their own color (the theme palette plus 6 extra map hues: purple, teal, magenta, olive, brown, navy); more is an error rather than reusing colors, so group the rest into an "Other" category. In a small tile where the wrapped legend would take more than about a third of the height, it becomes a single paged row with arrows. Takes precedence over `value` |
+| `min` / `max` | data range | Bounds of the color scale (e.g. `0` and `1` for utilization). For a diverging scale the default is symmetric, `-m..m` where `m` is the largest absolute value |
+| `format` / `currency` | inferred | Formats the color scale ends and tooltips |
+| `points` | — | Markers on top of the shapes: `[{"x": 1, "y": 2, "name": "Picker"}]`, same coordinates as the shapes. Each point is labeled with its `name` to its right (labels that would overlap are hidden). Point names are hidden on maps narrower than 480px, where they would run over the shapes; markers stay. The map is fitted to the shapes, so keep points within their extent (e.g. include the building outline as a shape) |
+| `labels` | `true` | Show shape names, in the theme font at semibold weight. Each label is placed at the most interior point of its shape (so L-shaped or irregular zones are labeled inside, not at their bounding-box center), wrapped onto up to 3 lines at spaces before the font shrinks, sized up to 12px, turned 90° for tall narrow shapes, and hidden when it cannot fit at 7px or would overlap a label already placed (larger shapes win). Digits are measured as equal widths, so names like `Z11` and `Z30` in identical shapes get the same size. Text is dark or white, whichever has the higher WCAG contrast on the fill. Labels re-fit when zooming |
+| `yDown` | `false` (`true` with a `background` that has no `bounds`) | Set `true` when y grows downward (CAD drawings, image pixels, screen coordinates), so the map is not upside down |
+| `background` | — | Floor-plan image under the shapes; see above |
+| `roam` | `true` | Mouse wheel zoom and drag to pan |
+
+Behavior and errors:
+- Shapes without a data row are drawn as outlines, so `data` can cover a subset (or be omitted for a plain floor plan).
+- A data row whose name matches no shape is an error, as is a `value`/`category` field that no row has. This catches typos that would otherwise leave the map blank.
+- Drawn geometry types: Polygon (holes supported), MultiPolygon, LineString, MultiLineString. Point and GeometryCollection features are not drawn; use `points` for markers.
+- Size: with no `size` (or `size=auto`), the tile height is derived from the map's aspect ratio at the width it gets, plus room for the title and key (6 to 20 rows). An explicit `size` is respected as the maximum. In the browser, the chart's height shrinks to what the map needs at the actual width, so phone screens and standalone pages get no blank bands above and below the map. Shapes keep their true proportions and fill the tile: wide tiles fill the height, tall tiles fill the width.
+- The key (color scale or category legend) always sits below the map in its own reserved strip and never overlaps it. The color scale bar is at most 40% of the tile width. A legend reserves exactly the rows it uses at the tile's width.
+- Large maps build fast: plain rectangles (bins, bays, racks) are labeled without a search, and detailed outlines are simplified for label placement only (5,000 bins build in well under a second).
+- A wide floor plan in a narrow tile gets small, so give wide maps full width and small locations (bins, bays) a larger tile.
+
+---
+
 ### mermaid
 
 Renders Mermaid diagram syntax to SVG or ASCII. Supports flowcharts, sequence diagrams, state diagrams, class diagrams, and ER diagrams.

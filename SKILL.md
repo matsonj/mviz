@@ -1,9 +1,9 @@
 ---
 name: mviz
-description: A chart & report builder for AI. Use when the user asks to show, display, render, or visualize data as a chart (bar, line, pie, scatter, area, bubble, histogram, etc.), a table, KPI, big number, dashboard, report, sparkline, heatmap, sankey, funnel, calendar, waterfall, or any composed data visualization. Generates compact markdown specs that render either inline (via visualize:show_widget) or as standalone HTML files (via the mviz CLI).
+description: A chart & report builder for AI. Use when the user asks to show, display, render, or visualize data as a chart (bar, line, pie, scatter, area, bubble, histogram, etc.), a table, KPI, big number, dashboard, report, sparkline, heatmap, sankey, funnel, calendar, waterfall, map (GeoJSON floor plans, zones, territories), or any composed data visualization. Generates compact markdown specs that render either inline (via visualize:show_widget) or as standalone HTML files (via the mviz CLI).
 ---
 
-mviz v1.7.0
+mviz v1.8.0
 
 # mviz
 
@@ -11,9 +11,17 @@ Generate clean, data-focused charts and dashboards from compact JSON specs or ma
 
 ## Setup
 
-No installation required. Use `npx -y -q mviz` which auto-downloads from npm. The `-q` flag reduces npm output while still showing lint errors.
+Install the CLI once per environment (skips instantly if already installed), then call `mviz` directly:
 
-For faster repeated use, install globally: `npm install -g mviz`
+```bash
+command -v mviz >/dev/null || npm install -g mviz >/dev/null 2>&1
+```
+
+**Why install instead of `npx`:** `npx` re-resolves the package through npm on *every* call, adding ~550ms+ per chart (several seconds on the first download). The installed `mviz` command renders a chart in ~100ms. The install takes ~1s, so it pays for itself by the second chart — and analysis loops render many.
+
+**Fallback:** if the global install fails (e.g. no write permission to the global npm prefix — check with `command -v mviz`), use `npx -y -q mviz` in place of `mviz` in every command below. Flags and output are identical; `-q` reduces npm noise while still showing lint errors.
+
+**Updates:** the installed CLI prints a notice on stderr when a newer mviz is published. Run `npm install -g mviz` again to upgrade.
 
 ## What This Skill Does
 
@@ -65,19 +73,19 @@ The CLI renderer produces a complete HTML document styled in the mdsinabox theme
 ### Single Chart (JSON)
 
 ```bash
-echo '<json_spec>' | npx -y -q mviz -o chart.html
+echo '<json_spec>' | mviz -o chart.html
 ```
 
 ### Dashboard from Markdown
 
 ```bash
-npx -y -q mviz dashboard.md -o dashboard.html
+mviz dashboard.md -o dashboard.html
 ```
 
 ### Dashboard from Folder
 
 ```bash
-npx -y -q mviz my-dashboard/ -o dashboard.html
+mviz my-dashboard/ -o dashboard.html
 ```
 
 ### Iframe-embedded output (`--embed`)
@@ -85,7 +93,7 @@ npx -y -q mviz my-dashboard/ -o dashboard.html
 When the rendered HTML will live inside another product's iframe (mdw-turbo Prism tiles, dashboard cells, etc.), pass `--embed` to strip page chrome (red accent bar, title row, theme toggle) and apply a battery of post-processes that lean the body: CSS pruning, transparent backgrounds so the host's card chrome shows through, ECharts script dropped when no charts are present, marked dropped when no `marked.parse(...)` caller, JS minify, etc.
 
 ```bash
-npx -y -q mviz dashboard.md --embed -o tile.html
+mviz dashboard.md --embed -o tile.html
 ```
 
 Embed mode emits a complete HTML document (DOCTYPE + html + head + body intact). It's not the right tool for `visualize:show_widget` — for that, use the other renderer (see below).
@@ -173,6 +181,7 @@ This renders Chart A and Chart B on the same row. Adding a blank line between th
 | `calendar` | [16, 3] | Full width |
 | `xmr` | [16, 6] | Full width, tall |
 | `mermaid` | [8, 5] | Half width (use `ascii: true` for text art) |
+| `map` | auto | Full width; height from the map's aspect ratio (6–20 rows) |
 | `alert`, `note`, `text` | [16, 1] | Full width, single row |
 | `empty_space` | [4, 2] | Invisible spacer |
 
@@ -218,7 +227,7 @@ This creates a row with 5 KPIs (3+3+3+3+4 = 16 columns).
 
 ## Supported Types
 
-**Charts:** bar, line, area, pie, scatter, bubble, boxplot, histogram, waterfall, xmr, sankey, funnel, heatmap, calendar, sparkline, combo, dumbbell, mermaid
+**Charts:** bar, line, area, pie, scatter, bubble, boxplot, histogram, waterfall, xmr, sankey, funnel, heatmap, calendar, sparkline, combo, dumbbell, mermaid, map
 
 **UI Components:** big_value, delta, alert, note, text, textarea, empty_space, table
 
@@ -350,6 +359,33 @@ Notes also support an optional `label` for bold prefix text:
 }
 ```
 - `format` option applies to cell labels (e.g., `num0k`, `currency0k`, `pct`)
+
+**map** - GeoJSON shapes (floor plans, warehouse zones, territories) colored by value or category:
+```json
+{
+  "type": "map",
+  "title": "Rack Utilization",
+  "geojson": {"type": "FeatureCollection", "features": [
+    {"type": "Feature", "properties": {"slot": "A-01"}, "geometry": {"type": "Polygon", "coordinates": [[[10, 10], [18, 10], [18, 14], [10, 14], [10, 10]]]}},
+    {"type": "Feature", "properties": {"slot": "A-02"}, "geometry": {"type": "Polygon", "coordinates": [[[20, 10], [28, 10], [28, 14], [20, 14], [20, 10]]]}}
+  ]},
+  "nameProperty": "slot",
+  "name": "slot",
+  "value": "utilization",
+  "format": "pct0",
+  "yDown": true,
+  "points": [{"x": 19, "y": 12, "name": "Picker 1"}],
+  "data": [{"slot": "A-01", "utilization": 0.82}, {"slot": "A-02", "utilization": 0.35}]
+}
+```
+- Data rows join to features where `data[name]` equals `properties[nameProperty]`; unmatched rows are an error
+- Or skip `geojson` and give each row its own shape with `"geometry": "geom"` (GeoJSON object or string, e.g. DuckDB `ST_AsGeoJSON`)
+- `category` instead of `value` colors shapes by group with a wrapping legend (max 12 categories, each its own color; more is an error, so group extras into "Other"); `min`/`max` pin the color scale. Values that cross zero get a diverging scale centered on 0
+- Coordinates are a flat x/y plane drawn in true proportion (feet, meters, or lon/lat). Use `yDown: true` for CAD/image coordinates where y grows downward
+- `background: {"image": "floor-plan.png"}` draws a PNG/JPEG floor plan under the shapes (file embedded into the HTML; URLs and data URIs also work). With no `bounds`, shapes are in the image's pixel coordinates (0,0 top-left, `yDown` on by default); otherwise give `bounds: [minX, minY, maxX, maxY]` for where the image sits in your coordinates. `opacity` (default 0.65) sets how much of the picture shows through the fills; `tone: "dark"` for a dark picture (labels and markers over the image follow its tone, not the page theme)
+- `points` overlays labeled markers in the same coordinates (names hidden on maps under 480px wide). Shape names are placed at each shape's most interior point, wrapped on spaces, sized to fit, and hidden when too small or overlapping; text is dark or white for best contrast. `labels: false` hides them all
+- Shapes keep true proportions and fill the tile. Leave `size` off and the height is derived from the map's aspect ratio; in the browser the height also shrinks to the map at narrow widths; use full width for floor plans with many small locations
+- See `reference/chart-types.md` for every option
 
 **funnel** - Conversion or elimination flows:
 ```json
@@ -524,7 +560,7 @@ Use `yMax` when:
 The CLI validates specs automatically using built-in lint rules. Use `--lint` flag for validation-only mode:
 
 ```bash
-npx -y -q mviz --lint dashboard.md  # Validate without generating HTML
+mviz --lint dashboard.md  # Validate without generating HTML
 ```
 
 ### Lint Rules
@@ -755,7 +791,7 @@ If any of those fails — mviz-only chart types like sankey/heatmap, very large 
 
 ### What the show_widget renderer is NOT
 
-- **Not the mviz CLI.** Don't invoke `npx mviz` to produce HTML for `show_widget`. The CLI's mdsinabox-styled output doesn't match the chat host, and the subprocess + larger emit costs latency. The CLI is a *peer renderer* used for standalone files.
+- **Not the mviz CLI.** Don't invoke `mviz` to produce HTML for `show_widget`. The CLI's mdsinabox-styled output doesn't match the chat host, and the subprocess + larger emit costs latency. The CLI is a *peer renderer* used for standalone files.
 - **Not a paste-mviz-output-into-widget_code path.** mviz CLI emits a complete document with its own design system; that wouldn't render correctly inside the widget sandbox even if `show_widget` accepted documents (it doesn't — it requires fragments).
 
 ### The translation: mviz spec → claude.ai-native HTML
@@ -780,7 +816,7 @@ mviz markdown describes structure. Read the spec, then write a `widget_code` HTM
 | `note`, `alert` | Bordered callout: `border-left: 3px solid var(--color-{info,warning,success,danger})`, padding 8px 12px, label + body text |
 | `text`, `textarea` | Render the markdown content as prose **in your response text outside the tool call** — not inside the widget. The `visualize:read_me` design guide is explicit: text goes in the response, visuals go in the tool. |
 | `empty_space` | An empty grid cell — produce `<div></div>` with the right `grid-column: span N` |
-| `boxplot`, `waterfall`, `xmr`, `sankey`, `funnel`, `heatmap`, `calendar`, `combo`, `dumbbell`, `mermaid` | No clean Chart.js equivalent. If the visualization centers on one of these, fall back to a standalone `mviz` export and don't render inline. |
+| `boxplot`, `waterfall`, `xmr`, `sankey`, `funnel`, `heatmap`, `calendar`, `combo`, `dumbbell`, `mermaid`, `map` | No clean Chart.js equivalent. If the visualization centers on one of these, fall back to a standalone `mviz` export and don't render inline. |
 
 **Layout mapping**
 
@@ -1010,7 +1046,7 @@ When the inline renderer isn't a fit, the spec is still useful — pipe it throu
 Load custom brand colors and fonts from a YAML file:
 
 ```bash
-npx -y -q mviz --theme my_theme.yaml dashboard.md -o dashboard.html
+mviz --theme my_theme.yaml dashboard.md -o dashboard.html
 ```
 
 Example theme file:

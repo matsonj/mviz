@@ -60,6 +60,9 @@
       "$ref": "#/$defs/MermaidChart"
     },
     {
+      "$ref": "#/$defs/MapChart"
+    },
+    {
       "$ref": "#/$defs/BigValue"
     },
     {
@@ -1487,6 +1490,188 @@
       },
       "additionalProperties": false
     },
+    "MapChart": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "description": "Map of GeoJSON shapes on a flat x/y plane (floor plans, warehouse zones, territories, countries). Provide shapes via `geojson`, or per row via a `geometry` column, or both.",
+      "properties": {
+        "$schema": {
+          "type": "string",
+          "format": "uri"
+        },
+        "type": {
+          "const": "map"
+        },
+        "data": {
+          "$ref": "#/$defs/DataArray"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Columnar form: column names. Use together with `rows` as an alternative to `data`."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array"
+          },
+          "description": "Columnar form: row values. Use together with `columns` as an alternative to `data`."
+        },
+        "geojson": {
+          "description": "GeoJSON FeatureCollection, a single Feature, an array of Features, or a JSON string of any of these.",
+          "oneOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "geometry": {
+          "type": "string",
+          "description": "Field in each data row holding a GeoJSON geometry (object or string, e.g. DuckDB ST_AsGeoJSON output). Each row becomes one shape."
+        },
+        "name": {
+          "type": "string",
+          "default": "name",
+          "description": "Field in data rows that names the shape the row belongs to."
+        },
+        "nameProperty": {
+          "type": "string",
+          "default": "name",
+          "description": "Feature property in `geojson` that data rows join on."
+        },
+        "value": {
+          "type": "string",
+          "default": "value",
+          "description": "Numeric field that colors shapes on a continuous scale."
+        },
+        "category": {
+          "type": "string",
+          "description": "Field that colors shapes by category with a legend. Takes precedence over `value`."
+        },
+        "min": {
+          "type": "number",
+          "description": "Lower bound of the color scale (default: smallest value in data)."
+        },
+        "max": {
+          "type": "number",
+          "description": "Upper bound of the color scale (default: largest value in data)."
+        },
+        "points": {
+          "type": "array",
+          "description": "Markers drawn on top of the shapes, in the same coordinates.",
+          "items": {
+            "type": "object",
+            "required": [
+              "x",
+              "y"
+            ],
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "labels": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show shape names. Labels are sized to fit inside each shape and hidden when they cannot fit."
+        },
+        "yDown": {
+          "type": "boolean",
+          "description": "Set true when y grows downward (screen, CAD or image pixel coordinates) so the map is not drawn upside down. Defaults to true when `background` has no `bounds` (image pixel coordinates), otherwise false."
+        },
+        "roam": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow mouse zoom and pan."
+        },
+        "title": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/FormatOption"
+        },
+        "currency": {
+          "$ref": "#/$defs/CurrencyCode"
+        },
+        "theme": {
+          "$ref": "#/$defs/Theme"
+        },
+        "background": {
+          "type": "object",
+          "description": "Image drawn under the shapes, such as a warehouse floor plan. Shapes are drawn semi-transparent on top.",
+          "required": [
+            "image"
+          ],
+          "properties": {
+            "image": {
+              "type": "string",
+              "description": "Local .png/.jpg/.jpeg path (relative to the dashboard or JSON file; embedded into the HTML), an http(s) URL, or a data: URI."
+            },
+            "bounds": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "[minX, minY, maxX, maxY] of the image in the geometry's coordinates. Omit for local files to use image pixels (0,0 = top-left). Required for URLs and data URIs."
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.65,
+              "description": "Opacity of the shapes drawn over the image."
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "Image [width, height] in pixels. Filled in automatically for local files."
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "default": "light",
+              "description": "Whether the image is mostly light or dark. Labels, point markers and outlines drawn over it use matching colors, whatever the page theme."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "BigValue": {
       "type": "object",
       "required": [
@@ -1842,7 +2027,7 @@
         "sortable": {
           "type": "boolean",
           "default": true,
-          "description": "Enable click-to-sort on column headers. Cycles asc \u2192 desc \u2192 none. Numeric columns sort by raw value."
+          "description": "Enable click-to-sort on column headers. Cycles asc → desc → none. Numeric columns sort by raw value."
         },
         "filter": {
           "type": "boolean",
